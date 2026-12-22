@@ -9586,21 +9586,23 @@ static void draw_cc(int trk, int s)                  /* one slot, large: what it
     const int c = sq_ctr_now(trk, p, s), n = p[SQ_NUM(s)];
     int r, l;
     char t[64], *e;
-    const int32_t by = LY(46, 32), bh = LY(24, 18), ty = by + bh + LY(8, 4);
+    const int32_t by = LY(46, 35), bh = LY(24, 17), ty = by + bh + LY(8, 4);
     if (!begin_main(sq_hash(trk, p)))
         return;
-    ui_tf(12, LY(8, 4), sq_cc_name(p[SQ_SET], n), FWCAP(FT_L, 150, CK_TEXT, 0));
+    ui_tf(12, LY(8, 0), sq_cc_name(p[SQ_SET], n), FWCAP(FT_L, 150, CK_TEXT, 0));
     if (n < SQ_BEND)
         s_num(t, "CC ", (uint32_t)n);
     else
         s_cat(t, n == SQ_BEND ? "pitch bend" : "aftertouch");
     ui_t(228, LY(6, 2), t, FSPEC(FT_XS, AL_R, CK_DIM));
-    s_num(t, "channel ", (uint32_t)tp_midi_ch(p, trk) + 1u);
-    ui_t(228, LY(22, 15), t, FSPEC(FT_XS, AL_R, CK_DIM));
+    if (!LARGE) {
+        s_num(t, "channel ", (uint32_t)tp_midi_ch(p, trk) + 1u);
+        ui_t(228, 22, t, FSPEC(FT_XS, AL_R, CK_DIM));
+    }
     sq_bar(14, by, 212, bh, p, s, c, eng_slot_now[trk][s]);
     sq_reach(p, s, &r, &l);
     if (!c)
-        ui_t(12, ty, "hands off: set its center on page 1", FSPEC(FT_XS, AL_L, CK_DIM));
+        ui_t(12, ty, LARGE ? "center: page 1" : "hands off: set its center on page 1", FSPEC(FT_XS, AL_L, CK_DIM));
     else {
         const int lo = c - 1 - r - l, hi = c - 1 + r + l;
         e = s_num(t, "center ", (uint32_t)c - 1u);
@@ -9608,7 +9610,7 @@ static void draw_cc(int trk, int s)                  /* one slot, large: what it
             e = s_num(e, ", from ", (uint32_t)(lo < 0 ? 0 : lo));
             e = s_num(e, " to ", (uint32_t)(hi > 127 ? 127 : hi));
         }
-        ui_t(12, ty, t, FSPEC(FT_XS, AL_L, CK_DIM));
+        ui_t(12, ty, LARGE ? t + 7 : t, FSPEC(FT_XS, AL_L, CK_DIM));
         if (eng_slot_now[trk][s]) {
             num_s((uint32_t)eng_slot_now[trk][s] - 1u, t);
             ui_t(228, ty, t, FSPEC(FT_XS, AL_R, CK_TEXT));
@@ -9660,9 +9662,9 @@ static void draw_track(int trk)                      /* where the track goes */
     s_cat(s_cat(t, "CC names: "), SQ_SET_NAME[p[SQ_SET] % SQ_NSET]);
     ui_t(12, LY(44, 32), t, FSPEC(FT_XS, AL_L, CK_DIM));
     if (p[SQ_PROG])
-        s_num(s_num(t, "pattern ", (uint32_t)cur_pat(trk) + 1u), " asks for program ", p[SQ_PROG]);
+        s_num(s_num(t, "pattern ", (uint32_t)cur_pat(trk) + 1u), LARGE ? ", program " : " asks for program ", p[SQ_PROG]);
     else
-        s_cat(s_num(t, "pattern ", (uint32_t)cur_pat(trk) + 1u), " leaves the program alone");
+        s_cat(s_num(t, "pattern ", (uint32_t)cur_pat(trk) + 1u), LARGE ? ", no program" : " leaves the program alone");
     ui_t(12, LY(62, 50), t, FSPEC(FT_XS, AL_L, CK_DIM));
     main_blit();
 }
@@ -9702,8 +9704,8 @@ static void draw_sq_lfo(int trk, int q)              /* an LFO: two rounds of it
         if (p[q ? SQ_L2(s) : SQ_L1(s)] != 64)
             e = s_cat(s_cat(e, any++ ? ", " : ""), sq_cc_name(p[SQ_SET], p[SQ_NUM(s)]));
     if (!any)
-        s_cat(t, "moves nothing yet: see a CC's page");
-    ui_tf(x0, MAIN_H - LY(22, 17), t, FWCAP(FT_XS, 212, CK_DIM, 0));
+        s_cat(t, LARGE ? "moves nothing yet" : "moves nothing yet: see a CC's page");
+    ui_tf(x0, MAIN_H - LY(22, 21), t, FWCAP(FT_XS, 212, CK_DIM, 0));
     main_blit();
 }
 static void draw_main(int trk)

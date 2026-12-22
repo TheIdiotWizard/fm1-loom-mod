@@ -162,7 +162,15 @@ o = run("save", "bpm 120\n" + NOTES2 + f"knob 2 {CTR(1)} 41\nknob 2 {RND(1)} 10\
 v = [x for _, x in cc(o, 2, 74)]
 check("saved, off and on: the center, the random and the notes are back", v and v[-1] == 40 and 33 <= min(v) and max(v) <= 47 and len(ons(o, 2)) >= 4, v[-6:])
 
-o = run("undo", f"track 2\ntap EDIT\nknob 2 {CTR(1)} 41\nwait 50\nturn K1 30\nwait 200\nundo\nwait 100\nexpect par2:{'1'} 41\n") if 0 else []
+o = run("live", "track 2\nplay 2 60 on 90\nwait 200\nplay 2 60 off\nwait 200\nmidi 91 40 64\nwait 100\nmidi 81 40 00\nwait 200\nmidi 9D 43 64\nwait 100\nmidi 8D 43 00\nwait 200\n")
+n = [m[2] for m in ons(o, 2)]
+check("live: the panel's key and a keyboard on a free channel go out, a synth's own channel does not echo", n == [60, 67] and not hung(o), (n, hung(o)))
+
+o = run("clock", "param 1 0 11\n" if 0 else "bpm 120\ntap GLO\ntap SEL\nlistgo SETTINGS\nlistgo MIDI\nlistgo CLOCK\nturn ALGO 1\nwait 50\ntap HOME\ntap HOME\ntap HOME\nwait 50\ntap PLAY\nwait 4000\ntap PLAY\nwait 100\n")
+c = [m[0] for m in o if m[1] == 0xF8]
+c = [t for t in c if any(m[1] == 0xFA and m[0] <= t for m in o) and not any(m[1] == 0xFC and m[0] <= t for m in o)]
+g = [b - a for a, b in zip(c, c[1:])]
+check("clock out: 24 a beat, each within 0.3 ms", len(g) > 180 and all(abs(x - 500 / 24) <= 0.3 for x in g) and [m for m in o if m[1] == 0xFC], (len(g), min(g, default=0), max(g, default=0)))
 
 o = run("mix", "bpm 120\n" + NOTES2 + "track 2\ntap GLO\ntap PLAY\nwait 1000\nturn K4 -20\nwait 100\ntap PLAY\nwait 100\n")
 check("Mix's level is CC 7", cc(o, 2, 7), o[-4:])

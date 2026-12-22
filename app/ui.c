@@ -3041,8 +3041,6 @@ static void page_button(int b)
     if (is_aux(sel_trk()) && (b == B_ENV || b == B_LFO || (b == B_ARP && sel_trk() == AUX_WEAVE)))
         track_select(ui.last_inst);              /* (the conductor, the throws, WEAVE have no such page: the track
                                                   * played last, as Mix's FX strips do; each track's weave is its ARP's) */
-    if (b == B_ENV && is_midi(sel_trk()))
-        say_no_bb(S_NO_ENVELOPE, S_ON_A_MIDI_TRACK);
     for (uint32_t i = 0; i < NPAGE_BTN; i++)
         if (PAGE_BTN[i].btn == b) {
             const int on = page_group(ui.page) == (int)i, last = ui.pg_last[i & 7u];

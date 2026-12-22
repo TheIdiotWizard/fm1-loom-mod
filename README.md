@@ -1,3 +1,19 @@
+# SEQ-8 for the M-VAVE FM-1
+
+A pure MIDI sequencer made from [LOOM-8](https://github.com/charlesvestal/fm1-loom) by Charles Vestal: eight tracks of notes or
+drum lanes for your other synths, each moving four CCs with a center for each pattern, a random reach and two LFOs.
+**[What is new, and how to set it up](docs/SEQ-8.md)**. Not tested on hardware by its author yet: try it with a backup made.
+
+SEQ-8 is not LOOM-8: please do not report its problems there. The licences are LOOM-8's (`LICENSING.md`); the CC names
+(`app/dsp/ccnames.h`) come in part from the [pencilresearch MIDI database](https://github.com/pencilresearch/midi), CC BY-SA 4.0.
+
+SEQ-8 keeps its projects where LOOM-8 keeps its own and cannot read them: **saving a project in SEQ-8 replaces the LOOM-8
+project in that slot**. Back up first.
+
+---
+
+LOOM-8's own readme:
+
 # LOOM-8 for the M-VAVE FM-1
 
 LOOM-8 turns the M-VAVE FM-1 into a pocket groovebox: eight instrument tracks, each in its own colour, on
