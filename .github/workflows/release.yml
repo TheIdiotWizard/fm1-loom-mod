@@ -7,6 +7,8 @@ name: Build and attest firmware
 on:
   push:
     tags: ['v[0-9]*']
+    branches: [sequencer]
+    paths-ignore: ['**.md']
   workflow_dispatch:
 
 permissions:
@@ -75,17 +77,14 @@ jobs:
         cargo install --locked --git https://github.com/exoticorn/upkr --rev a9e56d9d50d1f64cab7590f2c584a12b173e7715 --root "$RUNNER_TEMP/upkr" upkr
         export UPKR="$RUNNER_TEMP/upkr/bin/upkr"
         mkdir -p build/release-assets
-        if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-          version=${GITHUB_REF_NAME#v}
-          ./build.sh --release "$version"
-          sh base/tests/boot_pack_test.sh "$PWD/app/build"
-          cp "app/build/seq8-$version.fwsc" "app/build/seq8-$version-res.bin" build/release-assets/
-          cp app/build/seq8.bin "build/release-assets/seq8-$version-app.bin"
-        else
-          ./build.sh
-          cp app/build/seq8.fwsc app/build/seq8-res.bin build/release-assets/
-          cp app/build/seq8.bin build/release-assets/seq8-app.bin
-        fi
+        # a build of its own number each time (0.1.N, N the run): the installer can tell one from another on the FM-1
+        n=$GITHUB_RUN_NUMBER
+        version=0.$((1 + n / 100)).$((n % 100))
+        if [[ "$GITHUB_REF" == refs/tags/* ]]; then version=${GITHUB_REF_NAME#v}; fi
+        ./build.sh --release "$version"
+        sh base/tests/boot_pack_test.sh "$PWD/app/build"
+        cp "app/build/seq8-$version.fwsc" "app/build/seq8-$version-res.bin" build/release-assets/
+        cp app/build/seq8.bin "build/release-assets/seq8-$version-app.bin"
         # the firmware described for hubs (base/docs/FIRMWARE-JSON.md)
         cp app/build/firmware.json build/release-assets/
       test: |
@@ -123,3 +122,42 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: gh release edit "$GITHUB_REF_NAME" --draft=false
+
+  # the install page with this build in its list (tools/seq8_site.py): gh-pages' seq8/ folder, nothing else there
+  publish:
+    needs: verify
+    if: github.ref == 'refs/heads/sequencer'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/checkout@v4
+        with:
+          ref: gh-pages
+          path: .site
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages
+          path: build/packages
+      - name: Add the build to the install page
+        run: |
+          set -euo pipefail
+          pkg=$(find build/packages -name 'seq8-*.fwsc')
+          version=$(basename "$pkg" .fwsc); version=${version#seq8-}
+          python3 tools/seq8_site.py .site/seq8 "$pkg" "$version" "$GITHUB_SHA" "$(git log -1 --format=%s)"
+          cd .site
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add seq8
+          git commit -m "SEQ-8 $version on the install page"
+          git push origin HEAD:gh-pages
+      - name: Ask GitHub Pages for the new site
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" ||
+            echo '::warning::GitHub Pages is off here: Settings, Pages, Deploy from a branch, gh-pages, / (root)'

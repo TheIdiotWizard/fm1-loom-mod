@@ -9,7 +9,8 @@ cd "$(dirname "$0")/.."
 [ -x app/build/host/seq8_host ] || ./build.sh --host
 python3 tests/seq8/run.py --keep app/build/seq8
 B=app/build
-if [ -f $B/seq8.fwsc ]; then
+PKG=$(ls $B/seq8-[0-9]*.fwsc $B/seq8.fwsc 2>/dev/null | head -1)
+if [ -n "$PKG" ]; then
     mkdir -p $B/tests
-    cc -w -o $B/tests/ota_test base/tests/ota_test.c && $B/tests/ota_test $B/seq8.fwsc
+    cc -w -o $B/tests/ota_test base/tests/ota_test.c && $B/tests/ota_test "$PKG"
 fi

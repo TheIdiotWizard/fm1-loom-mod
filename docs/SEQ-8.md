@@ -5,6 +5,8 @@ weave, throws, MOD track, scenes and song are LOOM-8's: its [manual](MANUAL.md) 
 samples, the effects and the presets are gone. The FM-1 is an ordinary USB MIDI device: plug it into a USB MIDI host
 interface. The only sound it makes is the metronome.
 
+**Install:** <https://theidiotwizard.github.io/fm1-loom-mod/seq8/> in Chrome or Edge, with a choice of builds.
+
 ## The pages that are new
 
 | Button | What is there |
