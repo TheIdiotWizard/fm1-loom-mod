@@ -6624,6 +6624,7 @@ static const char *midi_cc_name(int c)
     static const char S2[] = "cc 100\0cc 101\0cc 102\0cc 103\0cc 104\0cc 105\0cc 106\0cc 107\0cc 108\0cc 109\0cc 110\0cc 111\0cc 112\0cc 113\0cc 114\0cc 115\0cc 116\0cc 117\0cc 118\0cc 119";
     return c < 10 ? S0 + c * 5 : c < 100 ? S1 + (c - 10) * 6 : S2 + (c - 100) * 7;
 }
+#include "seq8.c.h"
 static const tp_info_t STRUM_P[4] = {{"roll", 0, 63, 30, PK_NUM, 0}, {"pattern", 0, 3, 0, PK_NAMES, MPAT_N},
                                        {"chord", 0, NCHORD - 1, CH_HELD, PK_NAMES, CHORD_N}, {"hold", 0, 1, 0, PK_SWITCH, 0}};
 /* random: P1..P4 page 1 (TP_P1..TP_AP4 are contiguous); AP1..AP4 page 2 (seq.c rand_notes) */
@@ -6854,6 +6855,11 @@ static const tp_info_t ME_P[ME_N] = {{"target", 0, NME_TARGET, 0, PK_NUM, 0}, {"
                                      {"loop", 0, 1, 0, PK_SWITCH, 0}};
 const tp_info_t *tp_info(int p, int engine)
 {
+    if (sq_track(engine)) {                      /* (SEQ-8's own: seq8.c.h) */
+        const tp_info_t *q = sq_info(p);
+        if (q)
+            return q;
+    }
     if (!eknob_ready)
         eknob_init();
     if (p >= TP_E1 && p <= TP_E4) {
@@ -7017,6 +7023,11 @@ _Static_assert(3 + 4 + LX_EXT + 5 + 4 + 6 == NLFO_TARGET, "lfo_target_at's place
 const tp_info_t *tp_info_par(int p, const uint8_t *par)
 {
     int engine = par[TP_ENGINE], player = par[TP_PLAYER], lt = par[TP_LTYPE];
+    if (sq_track(engine)) {
+        const tp_info_t *q = sq_info_par(p, par);
+        if (q)
+            return q;
+    }
     if (!eknob_ready)
         eknob_init();
     if (p == TP_E1 && engine == EG_JACQUARD)    /* (the table: the built-ins and the bank's wavetables) */
@@ -7310,9 +7321,16 @@ static void tp_text_i(const tp_info_t *i, int p, int v, int engine, char *num, c
     default: put_i(num, v); break;
     }
 }
-void tp_text(int p, int v, int engine, char *num, char *unit) { tp_text_i(tp_info(p, engine), p, v, engine, num, unit); }
+void tp_text(int p, int v, int engine, char *num, char *unit)
+{
+    if (sq_track(engine) && sq_text(p, v, SQS_STD, num, unit))
+        return;
+    tp_text_i(tp_info(p, engine), p, v, engine, num, unit);
+}
 void tp_text_par(int p, int v, const uint8_t *par, char *num, char *unit)
 {
+    if (sq_track(par[TP_ENGINE]) && sq_text(p, v, par[SQ_SET], num, unit))
+        return;
     int j = -1, q = tp_slot_of(p, &j), ef = q >= 0 ? par[TP_SLOT[q][SL_EF]] : EF_OFF, hi = tp_info_par(p, par)->hi;
     v = v > (hi > 127 ? hi : 127) ? (hi > 127 ? hi : 127) : v;   /* (the envelopes' times past 127: ENV_HI) */
     if ((j == SL_K1 || j == SL_K2) && efx_is_char(ef)) {   /* a low-pass, the tilt's pivot, the sampler's rate: Hz */
@@ -7400,6 +7418,8 @@ void sound_default(uint8_t *par, int engine)
         par[TP_S1X1 + k] = par[TP_S2X1 + k] = 0;
     menv_defaults(par);
     dfe_defaults(par);
+    if (sq_track(engine))
+        sq_default(par, engine);
 }
 void dfe_defaults(uint8_t *par)
 {

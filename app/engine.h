@@ -86,6 +86,11 @@ enum { AMIX_ON, AMIX_MUTE, AMIX_WET };
 void engine_amix(int trk, int st, int keys);
 extern volatile uint8_t eng_amix[NTRK];
 void engine_transport(int what);                         /* 0 stop, 1 start, 2 continue, 3 start from the top */
+void engine_view(int trk, int param);                    /* par[] changed without a hand (sq_sync) */
+void engine_tick(void);                                  /* SEQ-8: 10 kHz (ui.c app_tick_fast): MIDI out, each when due */
+float engine_lfo_now(int trk, int q);                    /* a track's LFO (0, 1) now, -1..1 */
+extern volatile uint8_t eng_slot_now[NTRK][4];           /* each CC slot's value now + 1, 0 hands off */
+extern volatile uint32_t eng_midi_drops;                 /* notes refused, the queue full */
 void engine_metronome(int mode);
 void engine_tempo(int bpm_x10);                          /* the tempo in tenths of a BPM (400..3000) */
 void engine_groove(int type);                            /* the project's groove type (pattern.h GR_*) */

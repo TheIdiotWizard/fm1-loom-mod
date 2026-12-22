@@ -105,7 +105,7 @@ static void cc_kit_send(int t, int which, int v)   /* every sound's send moved b
 static void cc_track(int t, int cc, int v)
 {
     int kit = is_drum(t);
-    if (proj.trk[t].par[TP_ENGINE] == EG_MIDI) {  /* a MIDI track: no sound to set (its knobs' CC numbers sit where an
+    if (!(kit && cc >= CC_KMUTE && cc < CC_KMUTE + DL_NSOUND)) {  /* a MIDI track: no sound to set (its knobs' CC numbers sit where an
                                                    * envelope would): only its mute */
         if (cc == 9)
             cc_mute(t, cc_on(v));
@@ -173,7 +173,7 @@ static void key_midi(int ch, int note, int on, int vel)
     int srec = ui.rec_armed && !playing(), cmode = ui.chordmode && ui.page == P_STEPS && !is_drum(trk);
     uint8_t *m = &md[note & 127];
     if (is_drum(trk))                              /* a kit: sound i on its first note + i, the key i + 1 */
-        note = note - kit_note0(proj.trk[trk].par) + 1;
+        note = kit_lane_of(proj.trk[trk].par, note);
     if (!on) {                                     /* a release: let go from whatever counted it */
         if ((*m & MD_SREC) && srec)
             step_rec_key_up();
@@ -297,8 +297,7 @@ static void cc_out(int st, int d1, int d2)   /* a channel message out over USB (
 }
 static void cc_send(int st, int d1, int d2)  /* a CC out, with CC OUT on (st: 0xB0 | channel) */
 {
-    if (!(proj.rsv[2] & CC_OUT_OFF))
-        cc_out(st, d1, d2);
+    (void)st, (void)d1, (void)d2;                /* (SEQ-8: only the slots' CCs go out, engine.c) */
 }
 static int cc_of(int t, int p)                /* the CC a track's parameter has, -1 none */
 {

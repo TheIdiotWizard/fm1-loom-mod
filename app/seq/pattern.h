@@ -142,9 +142,12 @@ typedef struct {
     uint8_t shape;                    /* lock smoothing 0..100 */
     uint8_t lstart;                   /* the loop: the first step it plays, 0-based (0 = the first) */
     uint8_t lend;                     /* and where it ends: the last step + 1 (0 = the pattern's end) */
+    uint8_t ctr[4];                   /* SEQ-8: its CC slots' centers (seq8.h SQ_CTR: 0 hands off, 1..128) */
+    uint8_t prog;                     /* and the program it asks for as it starts (0 none, 1..128) */
+    uint8_t rsv[3];
     uint8_t pg[NQUART];               /* its pages, + 1 (0: none, its steps empty); the interrupt reads them as bytes */
 } tpat_t;                             /* 12 bytes (format 37; before: 64 steps of its own then these settings, 776) */
-#define TPAT_SET 8u                   /* the settings, before pg (what a pattern copies besides its steps) */
+#define TPAT_SET 16u                   /* the settings, before pg (what a pattern copies besides its steps) */
 static inline int tp_len(const tpat_t *p) { return p->nst ? p->nst : PAT_STEPS; }   /* its steps, 1..256 */
 static inline void tp_len_set(tpat_t *p, int n) { p->nst = (uint8_t)(n >= PAT_STEPS ? 0 : n < 1 ? 1 : n); }
 /* the loop the pattern plays, cropped to its length: steps from .. to - 1 (a pattern never plays outside it) */

@@ -257,6 +257,9 @@ typedef struct {
     volatile uint8_t song_pos, song_rep;
     volatile uint8_t ppat[NSEQT];     /* each track's pattern (the scene's, or cued per track) */
     volatile uint16_t mute;           /* bit t */
+    const uint8_t (*live)[NTP];       /* SEQ-8: the parameters as they play, locks over them (0: par) */
+    volatile uint8_t xmute;           /* SEQ-8: the Mix page's mutes (bit t): the track's notes are not sent */
+    volatile uint16_t xkit[NTRK];     /* ... and its lanes' (bit k) */
     volatile uint8_t ext, clock, send_notes;   /* clock: SEQ_CLK_* */
     volatile uint8_t metronome;       /* SEQ_METRO_*: 0 off, 1 while recording, 2 on, 3 count-in only */
     volatile uint8_t rec;             /* live recording: the keys write steps */

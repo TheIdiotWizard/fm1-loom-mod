@@ -113,6 +113,14 @@ static int work_enabled(void);
 static void host_midi_out(uint32_t pkt)                   /* MIDI out from the render: the FM-1 queues it, the simulator
                                                            * also writes it to its log, which is not the FM-1's work */
 {
+    {                                            /* SEQ8_LOG=FILE: each message out with its time to 0.1 ms */
+        static FILE *f;
+        static int tried;
+        if (!tried++ && getenv("SEQ8_LOG"))
+            f = fopen(getenv("SEQ8_LOG"), "w");
+        if (f)
+            fprintf(f, "%u.%u %02X %02X %02X\n", (unsigned)plat_ms(), (unsigned)host_t10, pkt >> 8 & 255u, pkt >> 16 & 255u, pkt >> 24);
+    }
     if (work_enabled()) {
         uint64_t a = host_instr_raw();
         plat_midi_out(pkt);
@@ -173,7 +181,7 @@ static int work_end(uint32_t n)                   /* the block's modelled load, 
         work_worst_s = work_s;
     }
     if (work_log) {
-        fprintf(work_log, "%.4f %.1f %.1f %d %u", work_s, w, c1, synth_voices_used(SY), (unsigned)seq.step_tick);
+        fprintf(work_log, "%.4f %.1f %.1f %d %u", work_s, w, c1, 0, (unsigned)seq.step_tick);
         for (unsigned i = 0; i < sizeof ST; i++)
             fprintf(work_log, " %.1f", 100.0 * (double)(eng_prof[ST[i]] - work_prof0[ST[i]]) / ((double)n * 544.2));
         for (unsigned i = 0; i < NVOICE; i++)              /* each voice: its % and engine | flags (synth.c synth_vinfo) */
@@ -467,7 +475,7 @@ static const char *const MN[NMS] = {"lo", "mid", "hi", "clip", "color", "camount
  * sounding (a line each when there is one) */
 static int keys_held(void)
 {
-    int n = 0, v[6] = {synth_held(SY)};
+    int n = 0, v[6] = {0};
     for (int t = 0; t < NTRK; t++) {
         const player_t *pl = &seq.player[t];
         v[1] += pl->nphys + __builtin_popcount(pl->drums_down);
@@ -548,7 +556,7 @@ int app_expect(const char *what, int *got)
                                                      * missing, the 15 px bold face enlarged) */
         *got = loom_src(&LFONT_L) == &LFONT_L;
     else if (!strcmp(what, "hearing"))              /* AUDITION: 0 nothing, 1 a sample to come, 2 it plays (ui.c hear) */
-        *got = hear.soon ? 1 : aud.on ? 2 : 0;
+        *got = hear.soon ? 1 : 0;
     else if (!strcmp(what, "audition"))             /* its setting: 0 off, 1 when stopped, 2 on */
         *got = audition();
     else if (!strcmp(what, "noteons"))              /* notes the synth tracks started, since the start */
@@ -679,7 +687,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "voices"))
         *got = eng_voices;
     else if (!strncmp(what, "held", 4) && isnum(what + 4) && atoi(what + 4) >= 1 && atoi(what + 4) <= NTRK) {
-        *got = synth_held_trk(SY, atoi(what + 4) - 1);   /* heldT: track T's synth voices held (synth.c) */
+        *got = 0;   /* heldT: track T's synth voices held (synth.c) */
     } else if (!strncmp(what, "arp", 3) && isnum(what + 3) && atoi(what + 3) >= 1 && atoi(what + 3) <= NTRK)
         *got = seq.player[atoi(what + 3) - 1].nheld;   /* arpT: the notes track T's arp holds (0: none, it stopped) */
     else if (!strcmp(what, "drumhits"))             /* the kit's hits so far (sequenced and played) */
@@ -699,8 +707,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "ask"))
         *got = ui_asking();
     else if (!strncmp(what, "sendnb", 6) && (what[6] == '1' || what[6] == '2')) {   /* sendnbK: FX K's blocks of the pool */
-        extern int engine_send_nb(int k);
-        *got = engine_send_nb(what[6] - '1');
+        *got = 0;
     } else if (!strcmp(what, "mem"))                  /* the last save's share of a project slot, % */
         *got = project_mem_pct();
     else if (!strcmp(what, "tempo"))
@@ -888,7 +895,7 @@ static int expect_cuts(const char *what, const char *a, const char *b, const cha
     if (!strcmp(what, "slicenow")) {
         int k = 0;
         int32_t pos;
-        host_fails += expect_val(what, synth_slice_now(SY, t, &k, &pos) ? k + 1 : 0, b);
+        host_fails += expect_val(what, ((void)pos, k), b);
         return 1;
     }
     if (!strcmp(what, "cutsrc"))
@@ -1738,62 +1745,10 @@ static float st_load, st_load_sum;
 #define LOAD_HIT 4.5f
 #define LOAD_NOTE 1.5f
 #define LOAD_HIT_MS 6                                      /* a block, 5.8 ms */
-static float fx_cost(int k)                                /* an effect a block behind, on the second core (%) */
+static float load_model(int *nsyn, int *ndrum)      /* (SEQ-8: no voices, the sequencer alone) */
 {
-    int mode, ef = fx_effect(FXS(k), &mode);
-    if (!fx_lags(FXS(k)))
-        return 0.0f;
-    if (!fx_awake(FXS(k)))
-        return 0.7f;
-    return ef == EF_DELAY ? 3.9f : ef == EF_CHORUS ? 3.0f : mode == RV_PLATE ? 10.4f : 7.5f;
-}
-static float load_model(int *nsyn, int *ndrum)
-{
-    static uint32_t hits0, notes0;
-    static float hit_ring[LOAD_HIT_MS], hit_pct;   /* each millisecond's hits and notes, the last LOAD_HIT_MS: a hit
-                                                     * costs its share for LOAD_HIT_MS ms, then leaves the sum */
-    static int hit_at;
-    int k, v0 = 0, v1 = 0, n = 0, t;
-    float serial = LOAD_IDLE + (seq.playing ? LOAD_PLAY : 0.0f), c0, c1, fx_left;
-    *ndrum = 0;
-    for (int i = 0; i < NVOICE; i++)
-        n += synth_sounding(SY, i, i + 1);
-    for (t = 0; t < NTRK; t++) {
-        int nv = eng_drum[t] && dl_slot[t] != 0xFFu ? drumline_voices(DL(t)) : 0;
-        if (nv) {
-            v0 += LOAD_DRUM_TRACK + LOAD_DRUM_VOICE * nv;
-            *ndrum += nv;
-        }
-    }
-    {   /* hits and notes since the last millisecond */
-        float now = LOAD_HIT * (float)(host_drum_hits - hits0) + LOAD_NOTE * (float)(host_note_ons - notes0);
-        hit_pct += now - hit_ring[hit_at];
-        hit_ring[hit_at] = now;
-        hit_at = (hit_at + 1) % LOAD_HIT_MS;
-        if (hit_pct < 0.0f)
-            hit_pct = 0.0f;
-        hits0 = host_drum_hits;
-        notes0 = host_note_ons;
-    }
-    {   /* the effects' job runs on the second core from the block's start, beside the sequencer: what is left of it
-         * when the voices start shares the second core with them (engine.c render_sub) */
-        float seq_part = (seq.playing ? LOAD_PLAY : 0.0f) + hit_pct;
-        fx_left = fx_cost(0) + fx_cost(1) - seq_part;
-        if (fx_left < 0.0f)
-            fx_left = 0.0f;
-    }
-    k = (int)split_at((int)(fx_left / LOAD_UNIT + 0.5f), NVOICE);
-    for (int i = 0; i < NVOICE; i++)
-        if (synth_sounding(SY, i, i + 1))
-            *(i < k ? &v1 : &v0) += synth_voice_cost(SY, i);
-    serial += hit_pct;
-    *nsyn = n;
-    for (t = 0; t < 2; t++)
-        if (!fx_lags(FXS(t)) && fx_awake(FXS(t)))
-            serial += LOAD_SYNCFX;
-    c0 = LOAD_UNIT * (float)v0;
-    c1 = LOAD_UNIT * (float)v1 + fx_left;
-    return serial + (engine_core2_state() == 1 ? (c0 > c1 ? c0 : c1) : c0 + c1);
+    *nsyn = *ndrum = 0;
+    return LOAD_IDLE + (seq.playing ? LOAD_PLAY : 0.0f);
 }
 /* the model's load over MS milliseconds of the device, its mean and peak (the "meter" command; expect model_avg,
  * model_peak) */

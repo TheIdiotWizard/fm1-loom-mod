@@ -242,6 +242,42 @@ static __attribute__((noinline)) void tp_keep_names(int trk, const uint8_t *qs, 
             engine_set(trk, q, par[q]);
     }
 }
+/* SEQ-8: a slot's center and the program are the pattern's (pattern.h tpat_t ctr, prog); par[] shows the ones of the
+ * pattern on the panel, so knobs, locks, the MOD track, copy and undo work on them as on the rest. sq_sync, a frame and a
+ * turn: the pattern's when it changed (another pattern, an undo, a load), else par's into it */
+static struct { uint8_t v[SQ_NSLOT + 1], pat; } sq_seen[NTRK] = {[0 ... NTRK - 1] = {.pat = 0xFF}};
+static void sq_sync(int t)
+{
+    uint8_t *par = proj.trk[t].par;
+    tpat_t *tp = &pats.pat[t][cur_pat(t)];
+    const int other = sq_seen[t].pat != cur_pat(t);
+    int from = other;
+    if (other && sq_seen[t].pat != 0xFF && !tp->pg[0] && !tp->pg[1] && !tp->pg[2] && !tp->pg[3]) {
+        int any = tp->prog;                      /* an empty pattern starts with the centers there were (not the program) */
+        for (int k = 0; k < SQ_NSLOT; k++)
+            any |= tp->ctr[k];
+        if (!any)
+            for (int k = 0; k < SQ_NSLOT; k++)
+                tp->ctr[k] = sq_seen[t].v[k];
+    }
+    for (int k = 0; k <= SQ_NSLOT; k++)
+        from |= (k < SQ_NSLOT ? tp->ctr[k] : tp->prog) != sq_seen[t].v[k];
+    for (int k = 0; k <= SQ_NSLOT; k++) {
+        uint8_t *q = k < SQ_NSLOT ? &tp->ctr[k] : &tp->prog;
+        const int p = k < SQ_NSLOT ? SQ_CTR(k) : SQ_PROG;
+        if (*q > 128)
+            *q = 0;
+        if (from) {
+            if (par[p] != *q) {
+                par[p] = *q;
+                engine_view(t, p);
+            }
+        } else if (par[p] != *q)
+            *q = par[p];
+        sq_seen[t].v[k] = *q;
+    }
+    sq_seen[t].pat = (uint8_t)cur_pat(t);
+}
 static void set_tp(int trk, int p, int v)
 {
     uint8_t *par = proj.trk[trk].par;
@@ -267,8 +303,18 @@ static void set_tp(int trk, int p, int v)
     }
     if (p == TP_PLAYER && !is_aux(trk) && !is_drum(trk))   /* another player: keep matching-name knobs */
         tp_keep_names(trk, 0, 8, p, v, 0);
+    if (trk < NTRK && p < NTP && (p == SQ_PROG || (p >= SQ_CTR(0) && p <= SQ_CTR(3))))
+        sq_sync(trk);                            /* (first what the pattern has, then the turn into it) */
     par[p] = (uint8_t)v;
-    if (is_drum(trk) && tp_is_dkey(p) && (p - TP_DRUM0) % DP_N == DP_MODEL) {   /* another model on a key: its
+    if (trk < NTRK)
+        sq_sync(trk);
+    if (trk < NTRK && p == SQ_SET) {             /* another name set: its lanes' notes and its first CCs with it */
+        sq_set_load(par, v);
+        engine_set_all(trk);
+        mark_dirty();
+        return;
+    }
+    if (0 && is_drum(trk) && tp_is_dkey(p) && (p - TP_DRUM0) % DP_N == DP_MODEL) {   /* another model on a key: its
                                                                                 * own knobs from its defaults */
         int key = (p - TP_DRUM0) / DP_N;
         engine_set(trk, p, v);
@@ -355,7 +401,7 @@ static void kit_sound_mute(int trk, int snd)     /* kit track trk's sound muted 
     seq.kmute[k] = m;
     pats.scene[cur_scene()].kmute[k] = m;
     mark_dirty();
-    say_bs(m >> snd & 1u ? S_MUTED : S_UNMUTED, DL_SOUND_NAME[snd]);
+    say_bs(m >> snd & 1u ? S_MUTED : S_UNMUTED, lane_nm(snd));
 }
 static void set_mute(int trk, int on)            /* a track's note mute, in the scene playing (Arrange, CC 9) */
 {
@@ -404,7 +450,7 @@ static void mix_sound(int t, int snd)            /* a kit's key muted at the mix
     proj.mixk[t][0] = (uint8_t)m;
     proj.mixk[t][1] = (uint8_t)(m >> 8);
     mark_dirty();
-    say_bs(m >> snd & 1 ? S_MUTED : S_UNMUTED, DL_SOUND_NAME[snd]);
+    say_bs(m >> snd & 1 ? S_MUTED : S_UNMUTED, lane_nm(snd));
 }
 /* Mix: the key of a kit's black key held (its white keys 1-11 then its keys' audio), -1 none */
 static int mix_kit_hold(void)
@@ -1659,7 +1705,7 @@ static void step_move(int d)                         /* a step held + OCT-/OCT+:
             }
         if (!any) {
             if (snd != 0xFF)
-                say_no_bs(S_NOT_ON_THIS_STEP, DL_SOUND_NAME[snd]);
+                say_no_bs(S_NOT_ON_THIS_STEP, lane_nm(snd));
             else
                 say_no_b(S_NOTHING_TO_MOVE);
             return;
@@ -1754,6 +1800,10 @@ static void lock_knob(int k, int32_t e)
     const tp_info_t *in;
     if (p < 0)
         return;
+    if (trk < NTRK && (p == SQ_CHAN || p == SQ_SET || p == SQ_PROG || (p >= SQ_NUM(0) && p <= SQ_NUM(3)) || p == TP_BRAIN)) {
+        say("NO LOCK", "the track's");
+        return;
+    }
     {                                            /* (a held step's Players pages: the step's player's ranges) */
         static uint8_t pp[NTP];
         memcpy(pp, proj.trk[trk].par, NTP);
@@ -2219,10 +2269,10 @@ static void track_select(int t)
  * page the tracks that play (T1-T8, the conductor, the throws, the weave) */
 static void track_step(int e)
 {
-    static const uint8_t MIXT[10] = {0, 1, 2, 3, 4, 5, 6, 7, AUX_FX1, AUX_FX2};
+    static const uint8_t MIXT[8] = {0, 1, 2, 3, 4, 5, 6, 7};
     static const uint8_t SEQT[12] = {0, 1, 2, 3, 4, 5, 6, 7, AUX_BRAIN, AUX_PUNCH, AUX_WEAVE, AUX_MOD};
     const uint8_t *L = ui.page == P_MIX ? MIXT : SEQT;
-    int N = ui.page == P_MIX ? 10 : 12, cur = mod_sel() && ui.page != P_MIX ? AUX_MOD : sel_trk(), i, d = e > 0 ? 1 : -1,
+    int N = ui.page == P_MIX ? 8 : 12, cur = mod_sel() && ui.page != P_MIX ? AUX_MOD : sel_trk(), i, d = e > 0 ? 1 : -1,
         n = e > 0 ? e : -e;
     if (ui.page == P_MOD && mod_sel()) {         /* the MOD page: ALGORITHM through its lanes, then on to the tracks */
         uint8_t ix[NMODL];
@@ -2313,7 +2363,7 @@ static void keyboard_down(int k)
                                                   * sound (as on Steps; alone it picks and plays it, playing too) */
         ui.btn_used |= 1u << B_SEQ;              /* (SEQ's release then stays on this page) */
         ui.dsound = (uint8_t)(key_sound(k) - 1);
-        say("KEY", DL_SOUND_NAME[ui.dsound]);
+        say("KEY", lane_nm(ui.dsound));
         return;
     }
     {
@@ -2329,7 +2379,7 @@ static void keyboard_down(int k)
                                                   * the key it edits and plays it, playing too: as on Steps, 2026-12-04) */
                 ui.dsound = (uint8_t)(note - 1);
                 if (!steps_page(ui.page) || !playing())
-                    say("KEY", DL_SOUND_NAME[ui.dsound]);
+                    say("KEY", lane_nm(ui.dsound));
             }
         } else if (!is_aux(sel_trk())) {
             chord_remember(note);
@@ -2391,6 +2441,7 @@ static volatile uint32_t tk_keys;           /* (tick -> main loop) the keys down
 static uint32_t tk_mine;                    /* (main loop) the keys held whose note the tick plays (KM_PLAY's) */
 static uint32_t tk_miss, tk_fast;           /* (host) presses the tick played wrongly / played at once */
 static int key_plays(int k, int *tr, int *nt);
+void app_tick_fast(void) { engine_tick(); }
 void app_tick(void)
 {
     static uint32_t was;
@@ -2440,7 +2491,7 @@ static void tk_predict(void)
 /* Mix's keys, on Mix or with GLO held: 1 when k is one of them (FX I and II's, and the track picked, on Mix alone) */
 static int mix_key(int k, int b, int w)
 {
-    static const uint8_t T[11] = {0, 1, 2, 3, 4, 5, 6, 7, AUX_FX1, AUX_FX2, 0xFF};
+    static const uint8_t T[11] = {0, 1, 2, 3, 4, 5, 6, 7, 0xFF, 0xFF, 0xFF};
     const int on_mix = ui.page == P_MIX, kh = mix_kit_hold();
     if (b >= 0) {
         if (T[b] == 0xFF || (!on_mix && T[b] >= NTRK))
@@ -2460,12 +2511,6 @@ static int mix_key(int k, int b, int w)
             else
                 say_b(S_SOLO_OFF);
             return 1;
-        }
-        if (T[b] < NTRK && (ui.btn >> B_SEL & 1u)) {   /* SEL held: wet only (again: on), at once */
-            ui.kmode[k] = KM_IDLE;
-            ui.solo_tap_trk = 0xFF;
-            mix_put(T[b], proj.mixm[T[b]] == MIX_WET ? MIX_ON : MIX_WET);
-            mix_say(T[b]);
         }
         return 1;
     }
@@ -2547,7 +2592,7 @@ static void key_down(int k)
     }
     if (p == P_GLFO && w >= 0 && w < NDRUM + 1) {   /* the shared LFO on a kit: white keys 1-11 its sound, 12 every one */
         set_tp(AUX_BRAIN, TP_P1, w == NDRUM ? 0 : w + 1);
-        say_bs(S_KIT_SOUND, w == NDRUM ? "all" : DL_SOUND_NAME[w]);
+        say_bs(S_KIT_SOUND, w == NDRUM ? "all" : lane_nm(w));
         return;
     }
     if (p == P_GLFO && b >= 0 && b < NTRK) {     /* the shared LFO: black keys 1-8 the tracks it moves */
@@ -2666,7 +2711,7 @@ static void key_down(int k)
             ui.kmode[k] = KM_IDLE;               /* a kit, SEQ held: a black key picks its sound without a sound (the
                                                   * keys' other way round: below, a black key alone plays it) */
             ui.dsound = (uint8_t)b;
-            say("SOUND", DL_SOUND_NAME[ui.dsound]);
+            say("SOUND", lane_nm(ui.dsound));
             return;
         }
         if ((ui.btn >> B_SEQ & 1u) || ui.rec_armed || seq.rec || seq.rec_wait) {   /* a keyboard: SEQ held, recording */
@@ -2714,7 +2759,7 @@ static void key_down(int k)
                 }
             ui.kmode[k] = KM_STEPSOUND;
             ui.held_used = 1;
-            say_sb(DL_SOUND_NAME[b], ui.held & (ui.held - 1u) ? (on ? S_ADDED_TO_STEPS : S_REMOVED_FROM_STEPS) : on ? S_ADDED_TO_STEP : S_REMOVED_FROM_STEP);
+            say_sb(lane_nm(b), ui.held & (ui.held - 1u) ? (on ? S_ADDED_TO_STEPS : S_REMOVED_FROM_STEPS) : on ? S_ADDED_TO_STEP : S_REMOVED_FROM_STEP);
             mark_dirty();
             return;
         }
@@ -3999,17 +4044,6 @@ static struct {
 } hear LOOM_CR;
 static __attribute__((noinline)) void hear_stop(void)
 {
-#if LOOM_CARD
-    const uint32_t f = plat_lock();
-    if (aud.on == AUD_FILL)
-        aud.on = AUD_DONE;
-    if (aud.on == AUD_PLAY)
-        aud.on = AUD_FADE;
-    plat_unlock(f);
-#else
-    if (aud.on)                                   /* (its end meanwhile: the next block ends it again) */
-        aud.on = AUD_FADE;
-#endif
     hear.soon = 0;
 }
 static __attribute__((noinline)) void hear_soon(uint32_t pos, int knob)
@@ -4070,13 +4104,7 @@ static __attribute__((noinline)) void hear_file(void)
     plat_unlock(f);
 }
 #else
-static inline void hear_file(void)                 /* the bank's sample */
-{
-    aud.smp = (uint8_t)hear.pos;
-    aud.pos = 0;
-    aud.fr = 0.0f;
-    aud.on = AUD_PLAY;                             /* (last: it plays from here) */
-}
+static inline void hear_file(void) {}                /* (SEQ-8 plays no samples) */
 #endif
 static void hear_tick(void)
 {
@@ -4092,7 +4120,7 @@ static void hear_tick(void)
         plat_unlock(f);
     }
 #endif
-    if (!hear.soon && !aud.on)
+    if (!hear.soon)
         return;
     if (ui.keys || audition() <= playing())   /* (a key played, PLAY: their turn) */
         hear_stop();
@@ -4101,7 +4129,7 @@ static void hear_tick(void)
                    (aud.on == AUD_FILL && ms > 1000u + HEAR_MS)))
         hear_stop();
 #endif
-    if (hear.soon && ms >= HEAR_MS && !aud.on) {
+    if (hear.soon && ms >= HEAR_MS) {
         hear.soon = 0;
         hear_file();
     }
@@ -4411,6 +4439,8 @@ static int smp_there(int v)                      /* a random sample: v if it is 
 static int tp_turn(int trk, int p, int k, int32_t e)
 {
     const int v = proj.trk[trk].par[p], nv = v + (int)e;
+    if (trk < NTRK && p >= SQ_NUM(0) && p <= SQ_NUM(3))   /* a slot's number: the name set's in its order */
+        return sq_cc_step(proj.trk[trk].par[SQ_SET], v, (int)e);
     if (tp_info_par(p, proj.trk[trk].par)->kind == PK_SAMPLE) {
         const int n = smp_turn(v, e);
         if (n != v)                              /* (at the end already: not heard again) */
@@ -4626,7 +4656,7 @@ static void presets(int32_t e)
     case P_EUC:                                  /* a kit: the key whose Euclid the page shows */
         if (is_drum(trk)) {
             ui.dsound = (uint8_t)((ui.dsound + d + DL_NSOUND) % DL_NSOUND);
-            say("SOUND", DL_SOUND_NAME[ui.dsound]);
+            say("SOUND", lane_nm(ui.dsound));
         }
         break;
     case P_STEPS: case P_BAR:
@@ -4639,10 +4669,10 @@ static void presets(int32_t e)
             while (!(m >> n & 1u));
             ui.dsound = (uint8_t)n;
             ui.held_used = 1;
-            say("SOUND", DL_SOUND_NAME[ui.dsound]);
+            say("SOUND", lane_nm(ui.dsound));
         } else if (is_drum(trk)) {
             ui.dsound = (uint8_t)((ui.dsound + d + DL_NSOUND) % DL_NSOUND);
-            say("SOUND", DL_SOUND_NAME[ui.dsound]);
+            say("SOUND", lane_nm(ui.dsound));
         } else if ((ui.btn >> B_SEQ & 1u) && !is_aux(trk))   /* SEQ held (the keys a keyboard): the track's sound */
             preset_step(trk, d);
         else if (is_seqt(trk))
@@ -4654,19 +4684,6 @@ static void presets(int32_t e)
     case P_FX1: case P_FX2: case P_MASTER2: case P_CHARACTER: case P_INSERT:   /* a slot's effect: the catalog in
                                                   * its groups, the next at its defaults */
         slot_effect(ui.page, 0, d);
-        break;
-    case P_FILTER: case P_KITF:                  /* the filter type (a kit: the key's; Kit filter: the bus on / off) */
-        if (!is_aux(trk)) {
-            const uint8_t *par = proj.trk[trk].par;
-            int q = ftype_param(trk, ui.page), n = tp_info_par(q, par)->hi + 1;
-            if (is_drum(trk) && q == TP_FTYPE) {
-                set_tp(trk, TP_FTYPE, par[TP_FTYPE] == FT_DYNAMIC ? FT_LP24 : FT_DYNAMIC);
-                say_bb(S_KIT_FILTER, par[TP_FTYPE] == FT_DYNAMIC ? S_ON_2 : S_OFF);
-                break;
-            }
-            set_tp(trk, q, (par[q] + d + n) % n);
-            say_bs(S_FILTER, tp_info_par(q, par)->names[par[q] % n]);
-        }
         break;
     case P_THROWS: case P_WEAVE:
         break;
@@ -4680,6 +4697,17 @@ static void presets(int32_t e)
         break;
     }
     default:
+        if (trk < NTRK) {                        /* SEQ-8: a kit's lanes, a CC page's name set */
+            if (ui.page == P_PLAY && is_drum(trk)) {
+                const int n = sq_lanes(proj.trk[trk].par);
+                ui.dsound = (uint8_t)((ui.dsound % n + d + n) % n);
+                say("LANE", lane_nm(ui.dsound));
+            } else if (ui.page >= P_ENGINE && ui.page <= P_LFO2) {
+                set_tp(trk, SQ_SET, (proj.trk[trk].par[SQ_SET] + d + SQ_NSET) % SQ_NSET);
+                say("CC NAMES", SQ_SET_NAME[proj.trk[trk].par[SQ_SET] % SQ_NSET]);
+            }
+            break;
+        }
         if (is_fx(trk))
             slot_effect(fx_pg(trk), 0, d);
         else if (is_drum(trk) && ui.page >= P_ENGINE && ui.page <= P_PLAYERS3)
@@ -4789,18 +4817,7 @@ static void list_back(void)
 static const uint8_t EG_ORDER[NENGINE] = {EG_KNIT, EG_RAYON, EG_JACQUARD, EG_BELLOWS, EG_TARTAN, EG_CANE,
                                           EG_LACE, EG_VOILE, EG_SAMPLE, EG_SLICE, EG_TULLE, EG_MULTI, EG_DRUMLINE,
                                           EG_ACID, EG_MIDI};
-static int eg_step(int e, int d)
-{
-    int i = 0;
-    while (i < NENGINE - 1 && EG_ORDER[i] != e)
-        i++;
-    i = clampi(i + d, 0, NENGINE - 1);
-#if !LOOM_CARD
-    if (EG_ORDER[i] == EG_MULTI)                 /* (multi: the card build's) */
-        i = clampi(i + (d < 0 ? -1 : 1), 0, NENGINE - 1);
-#endif
-    return EG_ORDER[i];
-}
+static int eg_step(int e, int d) { (void)e, (void)EG_ORDER; return d < 0 ? EG_MIDI : EG_DRUMLINE; }   /* (SEQ-8: notes or lanes) */
 static void list_open(void)
 {
     met_from = 0xFF;
@@ -4873,7 +4890,8 @@ static int list_reset(int id)
     switch (id) {
     case A_K1LEVEL: q = TP_K1CUT; break;
     case A_KSWTO: q = TP_KSWTO; break;
-    case A_PLAYMODE: q = is_drum(t) ? TP_DRUM(ui.dsound % DL_NSOUND, DP_MODE) : TP_SLGATED; break;
+    case A_CC_OUT: q = SQ_SET; break;            /* (SEQ-8: CC NAMES) */
+    case A_PLAYMODE: q = SQ_LANE(ui.dsound % DL_NSOUND, SQK_NAME); break;
     case A_FTYPE: q = is_drum(t) ? TP_DRUM(ui.dsound % DL_NSOUND, DP_FTYPE) : ftype_param(t, ui.page); break;
     case A_ME_TGT1: case A_ME_SUS1: case A_ME_LOOP1: case A_ME_TGT2: case A_ME_SUS2: case A_ME_LOOP2:
         q = TP_ME((id - A_ME_TGT1) / 3, ME_ROW[(id - A_ME_TGT1) % 3]);
@@ -4885,7 +4903,7 @@ static int list_reset(int id)
         break;
     }
     case A_KNOTE: q = TP_KNOTE; break;
-    case A_MIDI_CC: q = midi_cc_par((lst.row[lst.sel].u.name[5] - '1') & 7); break;
+    case A_MIDI_CC: q = SQ_NUM((lst.row[lst.sel].u.name[5] - '1') & 7); break;
     case A_FOLLOW: t = list_follow_trk(); q = TP_BRAIN; break;
     case A_PUMP_BY: case A_PUMP_REL: case A_PUMP_ACC: case A_LEVEL: {
         static const uint8_t MID[4] = {MS_PUMP_BY, MS_PUMP_REL, MS_PUMP_ACC, MS_LEVEL};
@@ -4980,7 +4998,7 @@ static void list_change_do(int32_t e)
             }
     }
     switch (id) {
-    case A_ENGINE: ui.pick_engine = (uint8_t)eg_step(ui.pick_engine, d); break;
+    case A_ENGINE: ui.pick_engine = (uint8_t)(d < 0 ? EG_MIDI : EG_DRUMLINE); break;
     case A_ROTATE: case A_SHIFT: {               /* how far: never 0 (left / down past 1 goes to -1) */
         int8_t *v = id == A_ROTATE ? &ui.pick_rot : &ui.pick_shift;
         int m = id == A_ROTATE ? 16 : 24, n = pick_amount(*v) + d;
@@ -5090,9 +5108,12 @@ static void list_change_do(int32_t e)
         large_type_set(d > 0);
         mark_dirty();
         break;
-    case A_PLAYMODE: {
-        int t = sel_trk(), kit = is_drum(t), q = kit ? TP_DRUM(ui.dsound % DL_NSOUND, DP_MODE) : TP_SLGATED;
-        set_tp(t, q, clampi(proj.trk[t].par[q] + d, 0, kit ? NPM - 1 : PM_GATED));
+    case A_CC_OUT:                               /* (SEQ-8: CC NAMES) */
+        set_tp(sel_trk(), SQ_SET, clampi(proj.trk[sel_trk()].par[SQ_SET] + d, 0, SQ_NSET - 1));
+        break;
+    case A_PLAYMODE: {                           /* the lane's name */
+        int t = sel_trk(), q = SQ_LANE(ui.dsound % DL_NSOUND, SQK_NAME);
+        set_tp(t, q, (proj.trk[t].par[q] + d + SQ_NNAME) % SQ_NNAME);
         break;
     }
     case A_FTYPE: {                              /* (a kit: the key's, KEY FILTER) */
@@ -5145,13 +5166,13 @@ static void list_change_do(int32_t e)
         break;
     }
     case A_MIDI_CH: {                            /* the track's channel, 1..16 (its own: stored as 0) */
-        int t = sel_trk(), v = proj.trk[t].par[TP_CHAN], c = clampi(tp_midi_ch(proj.trk[t].par, t) + d, 0, 15);
-        set_tp(t, TP_CHAN, (v & 1) | (c == t ? 0 : (c + 1) << 1));
+        int t = sel_trk(), c = clampi(tp_midi_ch(proj.trk[t].par, t) + d, 0, 15);
+        set_tp(t, SQ_CHAN, c == t ? 0 : c + 1);
         break;
     }
-    case A_MIDI_CC: {                            /* a MIDI track's knob's CC, 0..119 ("KNOB 3 CC") */
-        int k = lst.row[lst.sel].u.name[5] - '1', p = midi_cc_par(k & 7);
-        set_tp(sel_trk(), p, clampi(proj.trk[sel_trk()].par[p] + (int)accel(EN_ALGO, e), 0, NMIDI_CC - 1));
+    case A_MIDI_CC: {                            /* a slot's number, through the name set's */
+        int t = sel_trk(), k = SQ_NUM((lst.row[lst.sel].u.name[5] - '1') & 3);
+        set_tp(t, k, sq_cc_step(proj.trk[t].par[SQ_SET], proj.trk[t].par[k], (int)accel(EN_ALGO, e)));
         break;
     }
     case A_FOLLOW: {
@@ -5481,7 +5502,7 @@ static void act_paste_key(void)
     memcpy(par + TP_DFE(k, 0), proj.trk[src].par + TP_DFE(sk, 0), DFE_N);
     engine_set_all(trk);
     mark_dirty();
-    say_bs(S_PASTED, DL_SOUND_NAME[sk]);
+    say_bs(S_PASTED, lane_nm(sk));
 }
 /* PASTE SCENE: the scene copied (its patterns, mutes, the conductor's key, the weave) onto the scene playing, heard at
  * the next bar while playing */
@@ -6116,7 +6137,7 @@ static void sampler_open(void)
         e = hex4_s(colours[k], e);
     e[-1] = 0;
     const mapp_call_t call = {.from = APP_NAME, .tag = tag, .page = "EDIT", .look = look, .back = url,
-        .what = is_drum(trk) ? DL_SOUND_NAME[ui.dsound % DL_NSOUND] : EG_NAME[proj.trk[trk].par[TP_ENGINE] % NENGINE]};
+        .what = is_drum(trk) ? lane_nm(ui.dsound % DL_NSOUND) : EG_NAME[proj.trk[trk].par[TP_ENGINE] % NENGINE]};
     if (mapp_call(SAMPLER_APP, &call) < 0) {
         project_away_drop();
         say_no_bb(S_NO_SAMPLER, S_PUT_THE_SAMPLER_ON_THE_CARD);
@@ -6202,8 +6223,7 @@ static void new_proj(int slot)                   /* slot < 0: the first free one
 {
     engine_transport(0);
     engine_panic();
-    project_defaults();
-    project_random_sounds(plat_ms() * 2654435761u ^ proj_seed++);   /* a band of its own each time */
+    project_defaults();   /* a band of its own each time */
     after_load();
 #if LOOM_CARD
     lcard_project(-1);                            /* (no card samples: their starts freed) */
@@ -6262,7 +6282,7 @@ static void act_remove_note(int row)             /* a step held: the row's note 
         step_fresh_if_empty(st);
         ui.held_used = 1;
         mark_dirty();
-        say_bs(S_REMOVED, DL_SOUND_NAME[snd - 1]);
+        say_bs(S_REMOVED, lane_nm(snd - 1));
         return;
     }
     if (row < 0 || row >= SN || !st->note[row])
@@ -6538,7 +6558,7 @@ static void action_run(int a)
         }
         if (n)
             mark_dirty();
-        say_bs(n ? S_CLEARED : S_NOTHING_TO_CLEAR, DL_SOUND_NAME[snd % DL_NSOUND]);
+        say_bs(n ? S_CLEARED : S_NOTHING_TO_CLEAR, lane_nm(snd % DL_NSOUND));
         break;
     }
     case A_CLEAR_BOTH: act_clear_notes(); act_clear_locks(); say_bb(S_CLEARED, S_NOTES_AND_LOCKS); break;
@@ -6596,7 +6616,7 @@ static void action_run(int a)
     case A_COPY_KEY:
         key_clip = (uint8_t)(sel_trk() + 1);
         key_clip_k = (uint8_t)(ui.dsound % DL_NSOUND);
-        say_bs(S_COPIED, DL_SOUND_NAME[key_clip_k]);
+        say_bs(S_COPIED, lane_nm(key_clip_k));
         break;
     case A_PASTE_KEY: act_paste_key(); break;
     case A_COPY_SCENE: {
@@ -6616,8 +6636,13 @@ static void action_run(int a)
     case A_DEL_BAR: act_del_bar(); break;
     case A_DOUBLE: act_double(); break;
     case A_ENGINE: {                             /* another engine: its first sound */
-        int f = preset_first(ui.pick_engine);
+        int f = -1;
+        if (proj.trk[sel_trk()].par[TP_ENGINE] == ui.pick_engine)
+            break;
         set_tp(sel_trk(), TP_ENGINE, ui.pick_engine);
+        ui.page = (uint8_t)grp_page(G_EDIT, 0);
+        say("TRACK", ui.pick_engine == EG_DRUMLINE ? "DRUM LANES" : "NOTES");
+        break;
         if (f >= 0) {
             preset_apply(sel_trk(), f);
             ui.preset_i = (uint16_t)f;
@@ -7181,7 +7206,7 @@ static void leds(void)
         }
         if (mixk && mkh < 0) {                   /* Mix's black keys: T1-T8 (and FX I/II on Mix) */
             static const uint8_t MT[10] = {0, 1, 2, 3, 4, 5, 6, 7, AUX_FX1, AUX_FX2};
-            for (i = 0; i < (ui.page == P_MIX ? 10u : NTRK); i++) {
+            for (i = 0; i < NTRK; i++) {
                 const int st = MT[i] >= NTRK ? MIX_ON : eng_amix[MT[i]];   /* (as mix_send gave the engine) */
                 if (MT[i] < NTRK && st != MIX_MUTE && part_dark(MT[i], mix_keys(MT[i])))
                     continue;
@@ -7447,7 +7472,7 @@ static void sp_main(void)
     if (ui.page == P_EUC && is_seqt(trk) && !is_aux(trk)) {   /* (as its page shows: how many over how many) */
         const int n = eu_len(trk), k = eu_get(trk, EU_PULSES) < n ? eu_get(trk, EU_PULSES) : n;
         if (is_drum(trk)) {
-            sp_cat(DL_SOUND_NAME[ui.dsound % DL_NSOUND]);
+            sp_cat(lane_nm(ui.dsound % DL_NSOUND));
             sp_cat(": ");
         }
         if (k) {
@@ -7504,7 +7529,7 @@ static void sp_main(void)
                 sp_cat_b(S_KEYS_MUTED);
                 for (int i = 0, n = 0; i < NDRUM; i++)
                     if (mix_keys(t) >> i & 1)
-                        sp_item(&n, DL_SOUND_NAME[i]);
+                        sp_item(&n, lane_nm(i));
                 sp_cat(". ");
             }
     } else if (ui.page == P_ARRANGE) {
@@ -8097,6 +8122,8 @@ void ui_frame(void)
         ui.bar = ui.bar_want = (uint8_t)(eng_step[sel_trk()] / 16);
         ui.bar_cut = 0xFF;
     }
+    for (int t = 0; t < NTRK; t++)
+        sq_sync(t);
     for (int t = 0; t < NTRK; t++) {             /* each synth track's group and its arp's KEYS */
         seq.t[t].perc = (uint8_t)(proj.trk[t].rsv[3] >> GRP_SHIFT & 3u);
         seq.player[t].arp_chords = (uint8_t)arp_chords(t);

@@ -654,8 +654,15 @@ extern volatile uint8_t synth_vinfo[NVOICE];
 #define TP_CHAN_MAX 33                                   /* (channel 16, on) */
 static inline int tp_midi_ch(const uint8_t *par, int t)
 {
-    int c = par[TP_CHAN] >> 1;
-    return (c ? c - 1 : t) & 15;
+    return par[TP_VMODE] >= 1 && par[TP_VMODE] <= 16 ? par[TP_VMODE] - 1 : t & 15;   /* (SEQ-8: seq8.h SQ_CHAN) */
+}
+#include "seq8.h"
+static inline int kit_lane_of(const uint8_t *par, int note)   /* SEQ-8: the first lane on that note + 1, 0 none */
+{
+    for (int k = 0; k < 11; k++)
+        if (par[TP_DRUM(k, DP_K1)] == note)
+            return k + 1;
+    return 0;
 }
 
 #ifdef PLAT_HOST

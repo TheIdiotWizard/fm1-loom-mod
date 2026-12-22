@@ -54,7 +54,7 @@ uint8_t proj_slot;
 #define OLD_PATS ((uint32_t)NSEQT * NPATT * OLD_TPAT)
 #define PAT_GROW ((uint32_t)offsetof(patterns_t, weave) - OLD_PATS)
 typedef char pats_then[(offsetof(patterns_t, page) == sizeof pats.pat && sizeof pats.page == NPAGE * 768u &&
-                        PAT_GROW == NSEQT * NPATT * NQUART && TPAT_SET == 8u) ? 1 : -1];
+                        TPAT_SET == 16u) ? 1 : -1];
 typedef char scene_sizes[(sizeof(scene10_t) == 18 && sizeof(scene11_t) == 20 && sizeof(scene_t) == 26) ? 1 : -1];
 typedef char songs_apart[(NSCENE10 * sizeof(scene10_t) + sizeof(song_t) <= NSCENE * sizeof(scene_t) &&
                           NSCENE * sizeof(scene11_t) + sizeof(song_t) <= NSCENE * sizeof(scene_t)) ? 1 : -1];   /* (an
@@ -63,7 +63,7 @@ static uint8_t load_format;                       /* the format of the project b
 static uint8_t migrated = 0xFF;                   /* the slot loaded from an older format and not saved since (0xFF
                                                    * none): its next touch saves it whole, never its settings alone
                                                    * beside the old format's patterns */
-#define FORMAT_OK(f) ((f) >= 10u && (f) <= PROJ_FORMAT)   /* the formats a slot loads (migrate_old, before 13 glfo_defaults) */
+#define FORMAT_OK(f) ((f) == PROJ_FORMAT)   /* the formats a slot loads (migrate_old, before 13 glfo_defaults) */
 typedef char raw_fits[(RAW_LEN < 0x100000u) ? 1 : -1];
 typedef char mod_last[(RAW_LEN31 + sizeof pats.mod + sizeof pats.scene_mod == RAW_LEN39 &&
                        RAW_LEN39 + sizeof pats.tcond == RAW_LEN &&
@@ -481,8 +481,7 @@ _Static_assert(NMS == 25, "a new master value: its default here");
 int project_master_def(int m) { return m >= 0 && m < NMS ? MS_DEF[m] : 0; }
 void project_defaults(void)
 {
-    static const uint8_t ORDER[NTRK] = {EG_DRUMLINE, EG_KNIT, EG_RAYON, EG_JACQUARD, EG_KNIT, EG_BELLOWS, EG_CANE,
-                                        EG_VOILE};
+    static const uint8_t ORDER[NTRK] = {EG_DRUMLINE, EG_MIDI, EG_MIDI, EG_MIDI, EG_MIDI, EG_MIDI, EG_MIDI, EG_MIDI};
     int t, k;
     uint8_t *z = (uint8_t *)&proj, keep = proj.magic == PROJ_MAGIC;   /* (a project before it: the FM-1's settings
                                                                      * carried over; at the first start, none) */
@@ -503,7 +502,7 @@ void project_defaults(void)
     proj.metronome = SEQ_METRO_REC;                       /* while recording */
     proj.lights = 1;
     proj.clock = SEQ_CLK_RECEIVE;                         /* follows a MIDI clock in (0.7: sent clock, followed one) */
-    proj.send_notes = 1;                                  /* MIDI notes out (each track on its channel: below) */
+    proj.send_notes = 0;                                  /* SEQ-8: Setup's CC RATE, 0 as a DIN cable carries */
     proj.one_core = 0;
     proj.usb_full = 0;
     if (keep)
@@ -513,25 +512,7 @@ void project_defaults(void)
     for (t = 0; t < NTRK; t++) {
         trk_t *tr = &proj.trk[t];
         sound_default(tr->par, ORDER[t]);
-        if (ORDER[t] == EG_DRUMLINE) {
-            for (k = 0; k < DL_NSOUND; k++) {
-                int j;
-                for (j = 0; j < DP_N; j++)
-                    tr->par[TP_DRUM(k, j)] = DL_DEFAULT_KIT[k][j];
-            }
-            tr->par[TP_A] = 0;                            /* the track-wide drum envelope, neutral (drumline.c): */
-            tr->par[TP_D] = 0;                            /* funk 0, attack 0, random 0, length 64 */
-            tr->par[TP_S] = 0;
-            tr->par[TP_R] = 64;
-            set_name(tr, "kit");
-        } else if (t == 1) {
-            apply_preset(tr, preset_named(EG_KNIT, "sub"));     /* knit's round sub under everything */
-        } else {
-            apply_preset(tr, preset_first(ORDER[t]));
-        }
-        if (!tr->name[0])
-            set_name(tr, EG_NAME[ORDER[t]]);
-        tr->par[TP_ENGINE] = ORDER[t];                    /* (a preset carries its engine; the kit keeps its own) */
+        set_name(tr, t ? "midi" : "kit");
         tr->par[TP_BRAIN] = t ? 1 : 0;                    /* the melodic tracks follow the brain from the start
                                                            * (the notebook: "several tracks are routed by default") */
         tr->par[TP_CHAN] = 1;                             /* MIDI OUT on: track N's notes on channel N
@@ -584,14 +565,12 @@ static int settings_valid(settings_t *s)
     for (t = 0; t < NALLTRK; t++) {
         uint8_t *p = s->trk[t].par;
         s->trk[t].name[NAME_LEN - 1] = 0;
-        if (t < NTRK && p[TP_ENGINE] >= NENGINE)
+        if (t < NTRK && !sq_track(p[TP_ENGINE]))
             return 0;
         if ((t == AUX_FX1 || t == AUX_FX2) && (s->format < 29u ? p[TP_ENGINE] >= NFXPICK : p[TP_CTYPE] >= NEF))
             return 0;                                    /* (an FX track: its pick before 29, its slot's effect since) */
         if (t > AUX_FX2 && p[TP_ENGINE] >= NFXPICK)
             return 0;
-        if (t < NTRK)
-            keys_fix(p, s->format < 17u);
         if (t < NTRK)
             for (k = 0; k < NTP; k++) {
                 const tp_info_t *i = tp_info_par(k, p);   /* the ranges depend on the player and LFO type */

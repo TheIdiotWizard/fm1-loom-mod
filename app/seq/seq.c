@@ -581,12 +581,19 @@ static int groove_vel(seq_t *s, int t, int p, int vel)
 /* a note on out on the track's channel, with MIDI OUT on (NOTES and the track's; a MIDI track's always: its notes
  * sound nowhere else), unless a key from MIDI in (or its player) is playing it: s->quiet */
 static void midi_off(seq_t *s, int t, int note, const seq_sink_t *o);
+/* the note lane k (0..10) of a kit sent last (its off: the lane's note may have been turned since, or a step's tune moved
+ * it), else its own */
+static uint8_t lane_sent[NTRK][NDRUM];           /* the note + 1, 0 none */
+static int lane_note(const seq_t *s, int t, int k)
+{
+    return t >= 0 && t < NTRK && k >= 0 && k < NDRUM && lane_sent[t][k] ? lane_sent[t][k] - 1
+                                                                       : s->par[t][TP_DRUM(k < 0 || k >= NDRUM ? 0 : k, DP_K1)] & 127;
+}
 static void midi_on(seq_t *s, int t, int note, int vel, const seq_sink_t *o)
 {
     uint32_t *w, b = 1u << (note & 31);
     int ch;
-    if (t >= NTRK || s->quiet ||
-        (s->par[t][TP_ENGINE] != EG_MIDI && (!s->send_notes || !(s->par[t][TP_CHAN] & 1u))))
+    if (t >= NTRK || s->quiet || (s->xmute >> t & 1u))   /* (every track is MIDI: its notes always go out) */
         return;
     ch = tp_midi_ch(s->par[t], t);
     if (ch != s->player[t].sent_ch) {            /* another channel now: what is still on ends on the old one */
@@ -633,7 +640,7 @@ static void fire_off(seq_t *s, int t, seq_off_t *e, const seq_sink_t *o)
         if (o->drum_off)
             o->drum_off(o->ctx, t, (int)e->note - 1);
         if (e->note >= 1 && e->note <= NDRUM)   /* its MIDI note ends with it (midi_off: if it went out) */
-            midi_off(s, t, kit_note0(s->par[t]) + e->note - 1, o);
+            midi_off(s, t, lane_note(s, t, e->note - 1), o);
         break;
     default:
         if (o->note_off)
@@ -1125,18 +1132,36 @@ static int kit_muted(const seq_t *s, int t, int sound)
 }
 static void emit_drum(seq_t *s, int t, int sound, int vel, int semi, uint32_t tag, uint32_t len_q8, const seq_sink_t *o)
 {
+    const uint8_t *q;
+    int n;
     if (sound < 0 || sound >= NDRUM)
         return;
+    q = &(s->live ? s->live : (const uint8_t (*)[NTP])s->par)[t][TP_DRUM(sound, 0)];
     if (tag != TAG_KEY && kit_muted(s, t, sound)) {   /* a kit sound the scene mutes: the pump hears it, nothing sounds */
         if (o->ghost)
             o->ghost(o->ctx, t, sound, vel);
         return;
     }
+    if (tag != TAG_KEY && q[DP_K4] < 100u && rng_next(&s->t[t].rng) % 100u >= q[DP_K4])   /* the lane's CHANCE */
+        return;
+    vel = vel * q[DP_K2] / 100;                  /* its VELOCITY, then its VEL RAND either way */
+    if (q[DP_K3])
+        vel += ((int)(rng_next(&s->t[t].rng) % 2001u) - 1000) * q[DP_K3] * 64 / 100000;
+    vel = vel < 1 ? 1 : vel > 127 ? 127 : vel;
     if (o->drum)
-        o->drum(o->ctx, t, sound, vel, semi + (fx_on(s, t, PX_OCTAVE) ? 12 : 0), fx_on(s, t, PX_CHOP), fx_on(s, t, PX_RING));
-    midi_on(s, t, kit_note0(s->par[t]) + sound, vel, o);   /* the MIDI note: off with the hit's (fire_off), or with its key */
+        o->drum(o->ctx, t, sound, vel, semi, fx_on(s, t, PX_CHOP), fx_on(s, t, PX_RING));
+    if (s->xkit[t] >> sound & 1u)
+        return;
+    n = (q[DP_K1] & 127) + semi;                 /* (a step's own tune: its note; the octave throw leaves a kit's be) */
+    n = n < 0 ? 0 : n > 127 ? 127 : n;
+    if (lane_sent[t][sound] && lane_sent[t][sound] != n + 1)
+        midi_off(s, t, lane_note(s, t, sound), o);
+    lane_sent[t][sound] = (uint8_t)(n + 1);
+    if (len_q8 && tag != TAG_KEY)                /* the chop and ring throws: a quarter of the length, or twice */
+        len_q8 = fx_on(s, t, PX_CHOP) ? len_q8 / 4u + 1u : fx_on(s, t, PX_RING) ? len_q8 * 2u : len_q8;
+    midi_on(s, t, n, vel, o);                    /* the MIDI note: off with the hit's (fire_off), or with its key */
     if (!len_q8 && tag != TAG_KEY)
-        midi_off(s, t, kit_note0(s->par[t]) + sound, o);
+        midi_off(s, t, n, o);
     if (len_q8)
         add_off(s, t, tag | (uint32_t)sound, OFF_DRUM, sound + 1, len_q8, o);
 }
@@ -3898,7 +3923,7 @@ static void key_in(seq_t *s, int t, int note, int on, int vel, int raw, const se
             pl->drums_down &= (uint16_t)~(1u << (note - 1));
             if (o->drum_off)
                 o->drum_off(o->ctx, t, note - 1);
-            midi_off(s, t, kit_note0(s->par[t]) + note - 1, o);
+            midi_off(s, t, lane_note(s, t, note - 1), o);
         }
         return;
     }
@@ -3999,7 +4024,7 @@ static void keys_all_off(seq_t *s, int t, const seq_sink_t *o)
         if (pl->drums_down >> i & 1u) {
             if (o->drum_off)
                 o->drum_off(o->ctx, t, i);
-            midi_off(s, t, kit_note0(s->par[t]) + i, o);
+            midi_off(s, t, lane_note(s, t, i), o);
         }
     pl->drums_down = 0;
     keys_direct_off(s, t, s_player(s, t), o);
@@ -4022,7 +4047,7 @@ static void keys_let_go(seq_t *s, int t, const seq_sink_t *o)
         if (pl->drums_down >> i & 1u) {
             if (o->drum_off)
                 o->drum_off(o->ctx, t, i);
-            midi_off(s, t, kit_note0(s->par[t]) + i, o);
+            midi_off(s, t, lane_note(s, t, i), o);
         }
     pl->drums_down = 0;
     for (int n = 1; n < 128; n++)
@@ -4699,6 +4724,11 @@ uint32_t seq_until_event(seq_t *s, uint32_t n)
     }
     if (mo != NEVER && mo + SEQ_NEAR < m)   /* an off on its own: on time; else it joins the event after it */
         m = mo;
+    if (s->playing && !s->ext && s->clock == SEQ_CLK_SEND) {   /* SEQ-8: a clock tick out at its own time (nothing is
+                                       * rendered here, a stretch more costs little) */
+        const uint32_t c = s->clk_to_next <= 0 ? 0u : (uint32_t)s->clk_to_next >> 8;
+        m = c < m ? c : m;
+    }
     if (s->pll_slew > 0 && s->pll && s->playing) {   /* (the clock's loop: the time it waits, or skips) */
         m += (uint32_t)s->pll_slew >> 8;
         m = m > n ? n : m;

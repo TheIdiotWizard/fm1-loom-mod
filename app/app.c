@@ -785,7 +785,7 @@ void app_splash(void)
 #if LOOM_CARD
         const char *nm = "LOOM-8 SD";                /* (the card build's name: LOOM-8 SD) */
 #else
-        const char *nm = "LOOM-8";
+        const char *nm = APP_NAME;
 #endif
         int32_t w = text_w(&FONT_L, nm);
         cv_text((240 - w) / 2, 0, &FONT_L, nm, t->text);

@@ -1,20 +1,20 @@
 {
   "schema": 1,
-  "id": "loom",
-  "name": "LOOM-8",
-  "author": "Charles Vestal",
+  "id": "seq8",
+  "name": "SEQ-8",
+  "author": "TheIdiotWizard, from LOOM-8 by Charles Vestal",
   "license": "GPL-3.0-only",
-  "tagline": "a pocket groovebox",
-  "description": "LOOM-8 turns the M-VAVE FM-1 into a pocket groovebox. Eight tracks play on fourteen engines (nine synths, a sample player, a break slicer, a granular engine, a drum kit and MIDI out), with a sequencer of up to 256 steps, step tricks and parameter locks. Weave two patterns into a third, let the conductor move the song through a progression, and play throws while it runs. Two send effects, a mixer, scenes and a song round it out. MIDI goes over USB, Bluetooth and the TRS jack, and a USB keyboard or synth plugs in through a powered hub.",
-  "tags": ["groovebox", "drum-machine", "sequencer", "synth", "sampler", "midi"],
-  "install": "https://charlesvestal.github.io/fm1-loom/install/",
-  "site": "https://charlesvestal.github.io/fm1-loom/",
-  "source": "https://github.com/charlesvestal/fm1-loom",
+  "tagline": "a pure MIDI sequencer",
+  "description": "SEQ-8 turns the M-VAVE FM-1 into a pure MIDI sequencer: LOOM-8 by Charles Vestal without its synth engines. Eight tracks play notes or a kit's lanes on their own MIDI channels, with steps, tricks, locks, weave, a conductor, players, throws, scenes and a song. Each track moves four CCs with a center for each pattern, a random reach and two LFOs.",
+  "tags": ["sequencer", "midi", "drum-machine"],
+  "install": "https://github.com/TheIdiotWizard/fm1-loom-mod/tree/sequencer",
+  "site": "https://github.com/TheIdiotWizard/fm1-loom-mod/tree/sequencer",
+  "source": "https://github.com/TheIdiotWizard/fm1-loom-mod",
   "screenshot": "docs/img/screen-beat-playing.png",
   "hardware": {
     "models": ["FM-1"],
     "flash": ["856014", "B36014"],
-    "features": ["bluetooth-midi", "bluetooth-midi-devices", "bluetooth-audio", "usb-audio-in", "second-core", "screen-reader", "backup", "resources"]
+    "features": ["bluetooth-midi", "bluetooth-midi-devices", "bluetooth-audio", "second-core", "screen-reader", "backup", "resources"]
   },
-  "credits": "Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments). Knit's unison (the supersaw): after NuSaw (MIT). Tartan: Chordism (schwung-chordism, MIT). The gate: Open-XY's Trance Gate (MIT). Cane and voile: Mutable Instruments Braids by Emilie Gillet (MIT). Acid: X0X's 303, from Open303 by Robin Schmidt (MIT), with jc303's Devilfish ranges by midilab and dm-Rat's RAT drive by Dave Mollen (GPL-3.0). Reverb: the plate after 9W9 by athousanddetails (with permission), the PlayStation modes PSXVerb (MIT). The 909 kick, snare and clap: renders of 9W9 by athousanddetails (with permission); the 909 models: 9W9's circuits (GPL-3.0); the hat and the 909 cymbals: ER-99's samples by Matthew Cieplak, through 9W9 (GPL-3.0). The x drums: after MACHINEDRUM by Omodaka9375 (MIT); sophie: Sophie by Matt Estela (MIT); clang: digisophie (MIT). Bluetooth: Optimist's stack by Henri David (MPL-2.0), with Android's SBC encoder (Apache-2.0), micro-ecc by Kenneth MacKay (BSD-2-Clause) and the radio's set-up after JieLi's AC79 SDK (Apache-2.0). The singing bowl: hollandm on Freesound (CC0). Fonts: Barlow, Terminus (SIL OFL 1.1)."
+  "credits": "SEQ-8 is made from LOOM-8 by Charles Vestal (github.com/charlesvestal/fm1-loom). CC names: from the pencilresearch MIDI database (CC BY-SA 4.0). LOOM-8's own credits: Built on fm1-base and felucca-bsp, from Felucca by Leo Kuroshita (Hügelton Instruments). Knit's unison (the supersaw): after NuSaw (MIT). Tartan: Chordism (schwung-chordism, MIT). The gate: Open-XY's Trance Gate (MIT). Cane and voile: Mutable Instruments Braids by Emilie Gillet (MIT). Acid: X0X's 303, from Open303 by Robin Schmidt (MIT), with jc303's Devilfish ranges by midilab and dm-Rat's RAT drive by Dave Mollen (GPL-3.0). Reverb: the plate after 9W9 by athousanddetails (with permission), the PlayStation modes PSXVerb (MIT). The 909 kick, snare and clap: renders of 9W9 by athousanddetails (with permission); the 909 models: 9W9's circuits (GPL-3.0); the hat and the 909 cymbals: ER-99's samples by Matthew Cieplak, through 9W9 (GPL-3.0). The x drums: after MACHINEDRUM by Omodaka9375 (MIT); sophie: Sophie by Matt Estela (MIT); clang: digisophie (MIT). Bluetooth: Optimist's stack by Henri David (MPL-2.0), with Android's SBC encoder (Apache-2.0), micro-ecc by Kenneth MacKay (BSD-2-Clause) and the radio's set-up after JieLi's AC79 SDK (Apache-2.0). The singing bowl: hollandm on Freesound (CC0). Fonts: Barlow, Terminus (SIL OFL 1.1)."
 }

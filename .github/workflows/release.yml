@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
-# LOOM-8's release: built from source on GitHub by the shared FM-1 builder, its packages signed with build
+# SEQ-8's release: built from source on GitHub by the shared FM-1 builder, its packages signed with build
 # provenance (BUILDING.md, Publishing a release). After X0X's (charlesvestal/fm1-x0x#25, by Kerem Kilic) and
 # Melodee's (keremimo/melodee 4f5fb6d).
 name: Build and attest firmware
@@ -13,7 +13,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: loom-release-${{ github.ref }}
+  group: seq8-release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -37,7 +37,7 @@ jobs:
             [[ "$draft" == true ]] || { echo 'Refusing to rebuild a public release'; exit 1; }
           else
             gh release create "$GITHUB_REF_NAME" --verify-tag --draft \
-              --title "LOOM-8 $version" --generate-notes "${flags[@]}"
+              --title "SEQ-8 $version" --generate-notes "${flags[@]}"
           fi
 
   firmware:
@@ -74,56 +74,23 @@ jobs:
         # UPKR for the two boot records (app/fm1.toml). Use the same packer revision as m-bootloader.
         cargo install --locked --git https://github.com/exoticorn/upkr --rev a9e56d9d50d1f64cab7590f2c584a12b173e7715 --root "$RUNNER_TEMP/upkr" upkr
         export UPKR="$RUNNER_TEMP/upkr/bin/upkr"
-        # Emscripten for the .rfm1 (host apps: RemoteFM1), a fixed version from emsdk at a fixed commit
-        git clone -q https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
-        git -C "$RUNNER_TEMP/emsdk" checkout -q a2b92777574c2feda07994cd4f1079a3dfc151f8   # emsdk 6.0.10
-        "$RUNNER_TEMP/emsdk/emsdk" install 6.0.10
-        "$RUNNER_TEMP/emsdk/emsdk" activate 6.0.10
-        set +u; source "$RUNNER_TEMP/emsdk/emsdk_env.sh"; set -u
-        emcc --version
         mkdir -p build/release-assets
         if [[ "$GITHUB_REF" == refs/tags/* ]]; then
           version=${GITHUB_REF_NAME#v}
-          # the card build first (an FM-1 with an m-card: docs/card/STREAMING.md); it leaves firmware.json as it was
-          ./build.sh --card --release "$version"
-          sh base/tests/boot_pack_test.sh "$PWD/app/build"
-          cp "app/build/loom-card-$version.fwsc" "app/build/loom-card-$version-res.bin" build/release-assets/
-          cp app/build/loom-card.bin "build/release-assets/loom-card-$version-app.bin"
           ./build.sh --release "$version"
           sh base/tests/boot_pack_test.sh "$PWD/app/build"
-          cp "app/build/loom-$version.fwsc" build/release-assets/
-          cp "app/build/loom-$version-res.bin" build/release-assets/   # (the 909 cymbals: the installer writes them)
-          cp app/build/loom.bin "build/release-assets/loom-$version-app.bin"
-          # the app for host apps (base/README.md, .rfm1)
-          ./build.sh --rfm1 --release "$version"
-          cp "app/build/loom-$version.rfm1" build/release-assets/
+          cp "app/build/seq8-$version.fwsc" "app/build/seq8-$version-res.bin" build/release-assets/
+          cp app/build/seq8.bin "build/release-assets/seq8-$version-app.bin"
         else
-          ./build.sh --card
-          cp app/build/loom-card.fwsc app/build/loom-card-res.bin build/release-assets/
-          cp app/build/loom-card.bin build/release-assets/loom-card-app.bin
           ./build.sh
-          cp app/build/loom.fwsc build/release-assets/
-          cp app/build/loom-res.bin build/release-assets/
-          cp app/build/loom.bin build/release-assets/loom-app.bin
-          ./build.sh --rfm1
-          cp app/build/rfm1/loom-dev+*.rfm1 build/release-assets/loom.rfm1
+          cp app/build/seq8.fwsc app/build/seq8-res.bin build/release-assets/
+          cp app/build/seq8.bin build/release-assets/seq8-app.bin
         fi
         # the firmware described for hubs (base/docs/FIRMWARE-JSON.md)
         cp app/build/firmware.json build/release-assets/
       test: |
         set -euo pipefail
-        # (the update-path check flashes the last package over an older one: it needs app/build/loom.fwsc; a release's
-        # package is loom-X.Y.fwsc: that one, not a development build, which with its diagnostics is over the slot)
-        if [ ! -f app/build/loom.fwsc ]; then
-          rel=$(ls app/build/loom-[0-9]*.fwsc 2>/dev/null | head -1)
-          if [ -n "$rel" ]; then cp "$rel" app/build/loom.fwsc; else ./build.sh; fi
-        fi
         sh tests/run_tests.sh
-        # the card build in the simulator, on a FAT image (mtools); its checks read audio with numpy, and the
-        # instrument packer resamples layers with soxr (tools/sfz_pack.py)
-        sudo apt-get install -y -qq mtools
-        python3 -m pip install --quiet numpy soxr || python3 -m pip install --quiet --break-system-packages numpy soxr
-        sh tests/card/run.sh
       packages: build/release-assets/*
 
   verify:
@@ -144,7 +111,7 @@ jobs:
         run: |
           set -euo pipefail
           sha256sum --check SHA256SUMS
-          for package in build/release-assets/*.fwsc build/release-assets/*-app.bin build/release-assets/*.rfm1 \
+          for package in build/release-assets/*.fwsc build/release-assets/*-app.bin \
               build/release-assets/firmware.json; do
             gh attestation verify "$package" --repo "$GITHUB_REPOSITORY" \
               --signer-workflow zvenson/fm1-build/.github/workflows/build.yml \
