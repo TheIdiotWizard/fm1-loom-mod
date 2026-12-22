@@ -1,0 +1,11 @@
+[
+ {
+  "version": "0.1.6",
+  "product": "FM-1_58000106",
+  "pkg": "seq8-0.1.6.fwsc",
+  "sha256": "8cf6b37174a31c6fe3fad9d30cf7831cf7c4ac688f48357b4d8280fc38b80119",
+  "commit": "40ef9cf00b1e3a0292fefae71eb637ca3b60421f",
+  "date": "2026-12-22",
+  "note": "SEQ-8's web installer: every build to choose from; each build numbered"
+ }
+]
